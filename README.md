@@ -18,6 +18,9 @@
 
 Сгенерировала синтетические данные с помощью скриптов. Если выставить параметр seed, то цифры будут совпадать при следующих попытках и можно сравнить показатели метрик после подсчета.
 
+Same scenario, different seed → same business pattern, different data.
+Different scenario → different business story.
+
 ## Стек
 
 |Аспект | Инструмент |
