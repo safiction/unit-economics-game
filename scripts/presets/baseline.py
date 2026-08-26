@@ -13,7 +13,7 @@ BASELINE = {
 
     'sessions_per_week' : 3.0,
 
-    'weekend_factor' : 0.45,
+    'weekend_factor' : 0.25,
 
     'activity_spread' : 0.55,
 
@@ -56,7 +56,7 @@ BASELINE = {
 
     # команды в зависимости от канала живут по-разному, для обоснования стратификации
     'channel_life_factor' : {
-        'Сарафанное радио' : 0.92, 
+        'Сарафанное радио' : 1.22, 
         'Демо ЦК RnD' : 0.65
 
     }

@@ -5,23 +5,25 @@ import argparse
 
 from dataclasses import asdict
 from scripts.world.teams import generate_teams
+from scripts.world.activity import generate_activity
 from scripts.metrics import *
 from scripts.presets.baseline import PRESETS
-
-DATE_COLS = ['registration_date', 'access_granted_date', 'churn_date']
 
 def teams_to_df(teams):
     df = pd.DataFrame([asdict(team) for team in teams])
 
-    for column in DATE_COLS:
+    for column in ['registration_date', 'access_granted_date', 'churn_date']:
         df[column] = pd.to_datetime(df[column])
 
     df['cohort'] = df['registration_date'].dt.to_period('M').astype(str)
     df['lifetime_days'] = (df['churn_date'] - df['access_granted_date']).dt.days
 
+    print('------------ Таблица Teams ----------------')
+    print(df.head())
+
     return df
 
-def print_summary(df, preset):
+def print_team_summary(df, preset):
     total_size = len(df)
 
     no_access = df['access_granted_date'].isna()
@@ -58,12 +60,48 @@ def print_summary(df, preset):
     )
     print(by_cohort.to_string())
 
+def activity_to_df(activities):
+    df = pd.DataFrame([asdict(activity) for activity in activities])
+    df['activity_date'] = pd.to_datetime(df['activity_date'])
+    print('------------ Таблица Teams Activity ----------------')
+    print(df.head())
+    return df
+
+def print_activity_summary(teams_df, activity_df, preset):
+    activated = teams_df[teams_df['access_granted_date'].notna()]
+    per_team = activity_df.groupby('team_id').size()
+
+    end = pd.Timestamp(preset['end_date'])
+    last_day = activated['churn_date'].fillna(end + pd.Timedelta(days=1))
+    observed_days = (last_day - activated['access_granted_date']).dt.days
+
+    sessions_per_week = per_team.sum() / observed_days.sum() * 7
+    weekend_share = (activity_df['activity_date'].dt.weekday >= 5).mean()
+    wf = preset['weekend_factor']
+
+    print(f"\nВсего заходов: {len(activity_df)}")
+    print(
+        f"Команд с заходом: {activity_df['team_id'].nunique()}"
+        f"  (должно быть {len(activated)})"
+    )
+    print(
+        f"Заходов на команду: медиана {per_team.median():.0f},"
+        f" среднее {per_team.mean():.1f}  (должны разойтись)"
+    )
+    print(
+        f"Заходов в неделю: {sessions_per_week:.2f}"
+        f"  (задано {preset['sessions_per_week']}, ожидается чуть ниже)"
+    )
+    print(
+        f"Доля заходов в выходные: {weekend_share:.3f}"
+        f"  (ожидается ≈ {2 * wf / (5 + 2 * wf):.3f})"
+    )
 
 def main():
     parser = argparse.ArgumentParser()
 
     parser.add_argument('--preset', type=str, default='baseline', help='Пресет со сценарием')
-    parser.add_argument('--seed', type=int, help='Задать случайность в данных', default=42)
+    parser.add_argument('--seed', type=int, help='Задать случайность в данных', default=None)
 
     args = parser.parse_args()
 
@@ -74,10 +112,13 @@ def main():
 
     # Команды - список из словарей
     teams = generate_teams(preset)
+    teams_df = teams_to_df(teams)
 
-    df = teams_to_df(teams)
+    teams_activity = generate_activity(teams_list=teams, preset=preset)
+    activity_df = activity_to_df(teams_activity)
 
-    print_summary(df, preset)
+    print_team_summary(teams_df, preset)
+    print_activity_summary(teams_df, activity_df, preset)
 
 if __name__ == '__main__':
     main()
