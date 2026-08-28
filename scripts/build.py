@@ -2,17 +2,19 @@
 
 import pandas as pd
 import matplotlib.pyplot as plt
-N=[15, 30, 60, 90, 120]
+from pathlib import Path
+
+RETENTION_DAYS = [0, 15, 30, 60, 90, 120]
+
+CHARTS_DIR = Path(__file__).resolve().parents[1] / 'data' / 'charts'
 
 import argparse
 
 from dataclasses import asdict
 from scripts.world.teams import generate_teams
 from scripts.world.activity import generate_activity
-from scripts.metrics import *
 from scripts.presets.baseline import PRESETS
-
-from scripts.metrics.retention import rolling_retention_day_n
+from scripts.metrics.retention import retention_matrix, rolling_retention
 
 def teams_to_df(teams):
     df = pd.DataFrame([asdict(team) for team in teams])
@@ -102,14 +104,65 @@ def print_activity_summary(teams_df, activity_df, preset):
         f"  (ожидается ≈ {2 * wf / (5 + 2 * wf):.3f})"
     )
 
-def calculate_retention(teams_df, activity_df, n):
-    rate = []
-
-    for i in n:
-        retention = rolling_retention_day_n(teams_df, activity_df, i)
-        rate.append(retention)
-
-    return rate
+def plot_retention(curve_df, by, title, filename):
+    """Рисует и сохраняет график с кривыми среза.
+    """
+    CHARTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = CHARTS_DIR / filename
+ 
+    fig, ax = plt.subplots(figsize=(8, 5))
+ 
+    for group, chunk in curve_df.groupby(by):
+        chunk = chunk.sort_values('day')
+        ax.plot(chunk['day'], chunk['rate'], marker='o', label=str(group))
+ 
+    ax.set_title(title)
+    ax.set_xlabel('Дней от точки отсчета')
+    ax.set_ylabel('Доля удержанных команд')
+    ax.set_ylim(0, 1.05)
+    ax.grid(alpha=0.25)
+    ax.legend(title=by)
+ 
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+ 
+def build_charts(teams_df, activity_df, preset):
+    """3 среза одних и тех же данных, 3 файла."""
+    print('\n--- ГРАФИКИ ---')
+ 
+    charts = [
+        ('cohort', 'access', 'Retention по когортам (от выдачи доступа)',
+         'retention_cohorts_access.png'),
+        ('cohort', 'registration', 'Retention по когортам (от регистрации)',
+         'retention_cohorts_registration.png'),
+        ('channel', 'access', 'Retention по каналам привлечения',
+         'retention_channels.png'),
+    ]
+ 
+    for by, anchor, title, filename in charts:
+        curve = rolling_retention(
+            teams_df, activity_df, RETENTION_DAYS,
+            end_date=preset['end_date'], anchor=anchor, by=by,
+        )
+        plot_retention(curve, by, title, filename)
+ 
+ 
+def print_retention_tables(teams_df, activity_df, preset):
+    print('\n--- ROLLING RETENTION ---')
+ 
+    for anchor, title in (('access', 'от выдачи доступа'),
+                          ('registration', 'от регистрации')):
+        curve = rolling_retention(
+            teams_df, activity_df, RETENTION_DAYS,
+            end_date=preset['end_date'], anchor=anchor,
+        )
+        print(f'\nТочка отсчёта — {title}:')
+        print(retention_matrix(curve).round(3).to_string())
+ 
+    print(
+        '\nПри отсчете от доступа нулевой день обязан быть 1.0.'
+    )
 
 def main():
     parser = argparse.ArgumentParser()
@@ -134,18 +187,8 @@ def main():
     print_team_summary(teams_df, preset)
     print_activity_summary(teams_df, activity_df, preset)
 
-    for channel in teams_df['channel'].unique():
-        sorted_teams = teams_df[teams_df['channel'] == channel]
-
-        retention = calculate_retention(sorted_teams, activity_df, N)
-
-
-        plt.figure(figsize=(6,4))
-        plt.plot(N, retention)
-        plt.title(f'Retention по каналу {channel}')
-        plt.xlabel('Дней прошло')
-        plt.ylabel('Retention rate')
-        plt.show()
+    print_retention_tables(teams_df, activity_df, preset)
+    build_charts(teams_df, activity_df, preset)
 
 if __name__ == '__main__':
     main()
