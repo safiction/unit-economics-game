@@ -1,6 +1,9 @@
 # Оркестратор для генерации данных: берет генератор
 
 import pandas as pd
+import matplotlib.pyplot as plt
+N=[15, 30, 60, 90, 120]
+
 import argparse
 
 from dataclasses import asdict
@@ -8,6 +11,8 @@ from scripts.world.teams import generate_teams
 from scripts.world.activity import generate_activity
 from scripts.metrics import *
 from scripts.presets.baseline import PRESETS
+
+from scripts.metrics.retention import rolling_retention_day_n
 
 def teams_to_df(teams):
     df = pd.DataFrame([asdict(team) for team in teams])
@@ -97,6 +102,15 @@ def print_activity_summary(teams_df, activity_df, preset):
         f"  (ожидается ≈ {2 * wf / (5 + 2 * wf):.3f})"
     )
 
+def calculate_retention(teams_df, activity_df, n):
+    rate = []
+
+    for i in n:
+        retention = rolling_retention_day_n(teams_df, activity_df, i)
+        rate.append(retention)
+
+    return rate
+
 def main():
     parser = argparse.ArgumentParser()
 
@@ -119,6 +133,19 @@ def main():
 
     print_team_summary(teams_df, preset)
     print_activity_summary(teams_df, activity_df, preset)
+
+    for channel in teams_df['channel'].unique():
+        sorted_teams = teams_df[teams_df['channel'] == channel]
+
+        retention = calculate_retention(sorted_teams, activity_df, N)
+
+
+        plt.figure(figsize=(6,4))
+        plt.plot(N, retention)
+        plt.title(f'Retention по каналу {channel}')
+        plt.xlabel('Дней прошло')
+        plt.ylabel('Retention rate')
+        plt.show()
 
 if __name__ == '__main__':
     main()

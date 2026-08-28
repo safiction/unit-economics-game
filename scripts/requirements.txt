@@ -1,1 +1,3 @@
-wonderwords
+numpy
+pandas
+matplotlib

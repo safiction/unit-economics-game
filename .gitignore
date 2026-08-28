@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+ 
+.venv/
+venv/
+ 
+# сгенерированные таблицы: перестраиваются одной командой
+data/raw/
+ 
+node_modules/
+dist/
