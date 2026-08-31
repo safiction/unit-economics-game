@@ -1,5 +1,3 @@
-# Оркестратор для генерации данных: берет генератор
-
 import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
@@ -15,6 +13,8 @@ from scripts.world.teams import generate_teams
 from scripts.world.activity import generate_activity
 from scripts.presets.baseline import PRESETS
 from scripts.metrics.retention import retention_matrix, rolling_retention
+from scripts.export import (save_raw, build_curves, build_world, build_truth,
+                            save_json, WORLD_JSON_PATH, TRUTH_JSON_PATH)
 
 def teams_to_df(teams):
     df = pd.DataFrame([asdict(team) for team in teams])
@@ -164,6 +164,20 @@ def print_retention_tables(teams_df, activity_df, preset):
         '\nПри отсчете от доступа нулевой день обязан быть 1.0.'
     )
 
+def export_all(teams_df, activity_df, preset):
+    """Сохраняет все, что нужно снаружи: таблицы, ответы, данные для фронта."""
+    print('\n--- ЭКСПОРТ ---')
+
+    raw_dir = save_raw(teams_df, activity_df, preset)
+    print(f'сырые таблицы: {raw_dir}')
+
+    curves = build_curves(teams_df, activity_df, preset, RETENTION_DAYS)
+    world = build_world(teams_df, curves, preset)
+    print(f'для фронтенда: {save_json(world, WORLD_JSON_PATH)}')
+
+    truth = build_truth(teams_df, preset)
+    print(f'правда для проверки: {save_json(truth, TRUTH_JSON_PATH)}')
+
 def main():
     parser = argparse.ArgumentParser()
 
@@ -173,6 +187,7 @@ def main():
     args = parser.parse_args()
 
     preset = dict(PRESETS[args.preset])
+    preset['name'] = args.preset
 
     if args.seed is not None:
         preset['seed'] = args.seed
@@ -189,6 +204,7 @@ def main():
 
     print_retention_tables(teams_df, activity_df, preset)
     build_charts(teams_df, activity_df, preset)
+    export_all(teams_df, activity_df, preset)
 
 if __name__ == '__main__':
     main()
