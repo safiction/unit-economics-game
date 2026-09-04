@@ -11,6 +11,8 @@ import argparse
 from dataclasses import asdict
 from scripts.world.teams import generate_teams
 from scripts.world.activity import generate_activity
+from scripts.world.payments import generate_payments
+from scripts.world.spend import generate_costs
 from scripts.presets.baseline import PRESETS
 from scripts.metrics.retention import retention_matrix, rolling_retention
 from scripts.export import (save_raw, build_curves, build_world, build_truth,
@@ -67,6 +69,41 @@ def print_team_summary(df, preset):
     )
     print(by_cohort.to_string())
 
+def payments_to_df(payments):
+    """list[Payment] -> df"""
+    df = pd.DataFrame([asdict(payment) for payment in payments])
+    df['payment_date'] = pd.to_datetime(df['payment_date'])
+    return df
+
+
+def costs_to_df(costs):
+    """list[Cost] -> df"""
+    return pd.DataFrame([asdict(cost) for cost in costs])
+
+
+def print_money_summary(teams_df, payments_df, costs_df, preset):
+    """Проверки генератора денег"""
+    paying = payments_df['team_id'].nunique()
+    revenue = payments_df['amount'].sum()
+    marketing = costs_df.loc[costs_df['category'] == 'marketing', 'amount'].sum()
+
+    expected_share = sum(
+        preset['region_weights'][region] * plan['paying_share']
+        for region, plan in preset['monetization'].items()
+    )
+
+    print('\n--- ДЕНЬГИ ---')
+    print(f'Платежей: {len(payments_df)}, выручка: {revenue:,.0f} руб.'.replace(',', ' '))
+    print(
+        f'Платящих команд: {paying} из {len(teams_df)}'
+        f'  (доля {paying / len(teams_df):.3f}, ожидается ≈ {expected_share:.3f}'
+        f' минус неактивированные)'
+    )
+    print(f'Средний чек платежа: {payments_df["amount"].mean():,.0f} руб.'.replace(',', ' '))
+    print(f'Затраты на привлечение: {marketing:,.0f} руб.'.replace(',', ' '))
+    print(f'CAC в среднем: {marketing / len(teams_df):,.0f} руб.'.replace(',', ' '))
+
+
 def activity_to_df(activities):
     df = pd.DataFrame([asdict(activity) for activity in activities])
     df['activity_date'] = pd.to_datetime(df['activity_date'])
@@ -105,8 +142,7 @@ def print_activity_summary(teams_df, activity_df, preset):
     )
 
 def plot_retention(curve_df, by, title, filename):
-    """Рисует и сохраняет график с кривыми среза.
-    """
+    """Рисует и сохраняет график с кривыми среза"""
     CHARTS_DIR.mkdir(parents=True, exist_ok=True)
     path = CHARTS_DIR / filename
  
@@ -157,22 +193,20 @@ def print_retention_tables(teams_df, activity_df, preset):
             teams_df, activity_df, RETENTION_DAYS,
             end_date=preset['end_date'], anchor=anchor,
         )
-        print(f'\nТочка отсчёта — {title}:')
+        print(f'\nТочка отсчета: {title}:')
         print(retention_matrix(curve).round(3).to_string())
  
-    print(
-        '\nПри отсчете от доступа нулевой день обязан быть 1.0.'
-    )
+    print('\nПри отсчете от доступа нулевой день обязан быть 1.0.')
 
-def export_all(teams_df, activity_df, preset):
+def export_all(teams_df, activity_df, payments_df, costs_df, preset):
     """Сохраняет все, что нужно снаружи: таблицы, ответы, данные для фронта."""
     print('\n--- ЭКСПОРТ ---')
 
-    raw_dir = save_raw(teams_df, activity_df, preset)
+    raw_dir = save_raw(teams_df, activity_df, payments_df, costs_df, preset)
     print(f'сырые таблицы: {raw_dir}')
 
     curves = build_curves(teams_df, activity_df, preset, RETENTION_DAYS)
-    world = build_world(teams_df, curves, preset)
+    world = build_world(teams_df, activity_df, payments_df, costs_df, curves, preset)
     print(f'для фронтенда: {save_json(world, WORLD_JSON_PATH)}')
 
     truth = build_truth(teams_df, preset)
@@ -199,12 +233,16 @@ def main():
     teams_activity = generate_activity(teams_list=teams, preset=preset)
     activity_df = activity_to_df(teams_activity)
 
+    payments_df = payments_to_df(generate_payments(teams, preset))
+    costs_df = costs_to_df(generate_costs(preset))
+
     print_team_summary(teams_df, preset)
     print_activity_summary(teams_df, activity_df, preset)
 
+    print_money_summary(teams_df, payments_df, costs_df, preset)
     print_retention_tables(teams_df, activity_df, preset)
     build_charts(teams_df, activity_df, preset)
-    export_all(teams_df, activity_df, preset)
+    export_all(teams_df, activity_df, payments_df, costs_df, preset)
 
 if __name__ == '__main__':
     main()

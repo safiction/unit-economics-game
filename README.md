@@ -11,8 +11,82 @@
 Проект реализован с целью познакомить с продуктовыми метриками и показать логику за их рассчетом, связь друг с другом. Основывалась на карте продуктовых метрик из книги Василия Сабирова "Игра в цифры".
 
 ## Запуск
-### Github Pages 
+
+### Github Pages
+
+Сайт собирается и публикуется автоматически при пуше в `main`:
+https://safiction.github.io/unit-economics-game/
+
 ### Локально
+
+Нужны Python 3.11+ и Node 20+.
+
+```bash
+# 1. данные
+pip install -r scripts/requirements.txt
+py -m scripts.build
+
+# 2. интерфейс
+npm install
+npm run dev
+```
+
+### Другие данные
+
+Мир пересобирается одной командой. seed можно перекрыть:
+
+```bash
+py -m scripts.build --seed 60
+py -m scripts.build --preset baseline --seed 7
+```
+
+Числа в текстах миссий подставляются из `src/data/world.json`
+через `src/data/tokens.ts`
+
+Скрипт печатает проверки в консоль и складывает контрольные графики
+в `data/charts/`.
+
+## Структура
+
+```
+scripts/
+  models.py            датаклассы: Team, TeamActivity, Payment, Cost
+  presets/
+    baseline.py        параметры мира: когорты, сегменты, сроки жизни,
+                       тарифы, затраты, seed
+  world/               генераторы, по одному модулю на таблицу
+    teams.py           параметры        -> list[Team]
+    activity.py        list[Team]       -> list[TeamActivity]
+    payments.py        list[Team]       -> list[Payment]
+    spend.py           параметры        -> list[Cost]
+  metrics/             функции над датафреймами
+    retention.py       4 вида retention под любой срез
+    lifetime.py        LT: наивный, по кривой, при разных горизонтах
+    revenue.py         ARPU, ARPPU, Paying Share, группы плательщиков
+    acquisition.py     CAC по каналам, сводка юнит-экономики
+    usage.py           MAU
+  export.py            сборка world.json и truth.json
+  build.py             оркестратор: генерирует, проверяет, рисует, выгружает
+
+data/
+  charts/              контрольные графики, перерисовываются при каждом прогоне
+  raw/                 сгенерированные таблицы
+  truth.json           скрытая правда: даты оттока и реальный LT
+
+src/                   фронтенд (React + TypeScript + Vite)
+  content/             тексты страниц и порядок экранов
+  components/          графики и интерактивные блоки
+  screens/             2 типа экрана: текстовый и миссия
+  data/world.json      выгрузка из Python, единственный источник чисел
+```
+
+Поток данных односторонний:
+
+```
+presets -> world/ -> DataFrame -> metrics/ -> world.json -> интерфейс
+```
+
+Фронтенд метрики не считает: все, что он рисует, посчитано в Python.
 
 ## Данные
 
@@ -20,6 +94,14 @@
 
 Same scenario, different seed → same business pattern, different data.
 Different scenario → different business story.
+
+Генератор двухэтапный. Сначала каждой команде разыгрывается срок жизни:
+часть попадает в лояльное ядро и не отваливается никогда, остальным дата
+оттока тянется из экспоненциального распределения. Затем по дням между
+выдачей доступа и оттоком бросается монетка — заходила команда сегодня или нет.
+
+Кривая удержания нигде не задана напрямую: она **получается** из журнала
+заходов.
 
 ## Стек
 
